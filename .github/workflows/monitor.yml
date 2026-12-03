@@ -1,1 +1,39 @@
 
+name: Global IPTV Monitor
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+      timezone: 'Asia/Tbilisi'
+
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download project
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run IPTV Monitor
+        run: python monitor.py
+
+      - name: Save updated results
+        run: |
+          git config user.name "IPTV Monitor"
+          git config user.email "actions@github.com"
+          git add iptv_history.json monitor_report.json Global_IPTV_HD_FHD.m3u
+          git diff --cached --quiet || (
+            git commit -m "Automatic IPTV monitoring update"
+            git push
+          )
+
