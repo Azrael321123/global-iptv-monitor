@@ -4,8 +4,6 @@ name: Global IPTV Monitor
 on:
   schedule:
     - cron: '17 */6 * * *'
-      timezone: 'Asia/Tbilisi'
-
   workflow_dispatch:
 
 permissions:
@@ -36,4 +34,3 @@ jobs:
             git commit -m "Automatic IPTV monitoring update"
             git push
           )
-
