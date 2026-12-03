@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download project
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Python
@@ -22,15 +22,16 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run IPTV Monitor
+      - name: Run monitor
         run: python monitor.py
 
-      - name: Save updated results
+      - name: Save results
         run: |
           git config user.name "IPTV Monitor"
           git config user.email "actions@github.com"
           git add iptv_history.json monitor_report.json Global_IPTV_HD_FHD.m3u
           git diff --cached --quiet || (
-            git commit -m "Automatic IPTV monitoring update"
+            git commit -m "Update IPTV monitoring results"
             git push
           )
+
