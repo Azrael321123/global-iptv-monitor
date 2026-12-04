@@ -1,151 +1,348 @@
 
 import urllib.request
-import json
+import urllib.error
 import re
-import os
-from datetime import datetime, timezone
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
-# SETTINGS
+# ==================================
+# IPTV MONITOR SETTINGS
+# ==================================
+
 PLAYLIST_URL = "https://iptv-org.github.io/iptv/index.m3u"
+
 MAX_CHECKS = 1000
-TIMEOUT = 15
+MAX_WORKERS = 50
+TIMEOUT = 10
+MAX_BYTES = 256 * 1024
 
-def fetch(url):
+USER_AGENT = "Mozilla/5.0 IPTV-Monitor/2.0"
+
+# ==================================
+# DOWNLOAD SOURCE PLAYLIST
+# ==================================
+
+def fetch_playlist():
+
     request = urllib.request.Request(
-        url,
-        headers={"User-Agent": "Mozilla/5.0"}
+        PLAYLIST_URL,
+        headers={"User-Agent": USER_AGENT}
     )
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        return response.read(500000).decode("utf-8", errors="ignore")
 
-def parse_playlist(data):
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return response.read().decode("utf-8", errors="ignore")
+
+
+# ==================================
+# PARSE CHANNELS
+# ==================================
+
+def parse_playlist(content):
+
     channels = []
-    name = None
-    country = ""
-    group = ""
+    pending = None
 
-    for line in data.splitlines():
+    for line in content.splitlines():
+
         line = line.strip()
 
-        if line.startswith("#EXTINF"):
-            parts = line.split(",", 1)
-            name = parts[-1].strip() if len(parts) > 1 else "Unknown"
+        if line.startswith("#EXTINF:"):
 
-            country_match = re.search(r'tvg-country="([^"]*)"', line)
-            group_match = re.search(r'group-title="([^"]*)"', line)
+            name = line.split(",", 1)[-1].strip()
 
-            country = country_match.group(1) if country_match else ""
-            group = group_match.group(1) if group_match else ""
+            country_match = re.search(
+                r'tvg-country="([^"]*)"', line
+            )
 
-        elif line.startswith("http") and name:
-            channels.append({
-                "name": name,
-                "url": line,
-                "country": country,
-                "group": group
-            })
-            name = None
+            group_match = re.search(
+                r'group-title="([^"]*)"', line
+            )
+
+            country = (
+                country_match.group(1)
+                if country_match else
+                group_match.group(1)
+                if group_match else "Unknown"
+            )
+
+            pending = {
+                "name": name or "Unknown channel",
+                "country": country
+            }
+
+        elif line and not line.startswith("#") and pending:
+
+            if line.startswith(("http://", "https://")):
+
+                channels.append({
+                    "name": pending["name"],
+                    "country": pending["country"],
+                    "url": line
+                })
+
+            pending = None
 
     return channels
 
-def check_stream(channel):
-    try:
-        data = fetch(channel["url"])
 
-        if "#EXTM3U" in data:
+# ==================================
+# CHECK STREAM
+# ==================================
+
+def check_stream(channel):
+
+    url = channel["url"]
+
+    result = {
+        "name": channel["name"],
+        "country": channel["country"],
+        "url": url,
+        "status": "OFFLINE",
+        "quality": "UNKNOWN"
+    }
+
+    try:
+
+        request = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": USER_AGENT,
+                "Range": "bytes=0-262143"
+            }
+        )
+
+        with urllib.request.urlopen(
+            request,
+            timeout=TIMEOUT
+        ) as response:
+
+            status = response.status
+            content_type = response.headers.get(
+                "Content-Type", ""
+            ).lower()
+
+            data = response.read(MAX_BYTES)
+
+        if status not in (200, 206):
+            return result
+
+        if not data:
+            return result
+
+        lower_data = data[:1000].lower()
+
+        if "text/html" in content_type:
+            return result
+
+        if (
+            b"<html" in lower_data
+            or b"<!doctype html" in lower_data
+        ):
+            return result
+
+        text_data = data.decode(
+            "utf-8", errors="ignore"
+        )
+
+        if "#EXTM3U" in text_data[:1000]:
+
+            result["status"] = "ONLINE"
+
             resolutions = re.findall(
-                r'RESOLUTION=\d+x(\d+)', data
+                r"RESOLUTION=\d+x(\d+)",
+                text_data
             )
 
-            height = max(map(int, resolutions)) if resolutions else 0
+            if resolutions:
 
-            if height >= 1080:
-                quality = "FULL HD"
-            elif height >= 720:
-                quality = "HD"
-            else:
-                quality = "UNKNOWN"
+                height = max(
+                    int(value) for value in resolutions
+                )
 
-            return {
-                **channel,
-                "status": "ONLINE",
-                "quality": quality
-            }
+                if height >= 2160:
+                    result["quality"] = "4K"
 
-        return {
-            **channel,
-            "status": "ONLINE",
-            "quality": "UNKNOWN"
-        }
+                elif height >= 1080:
+                    result["quality"] = "FULL HD"
 
-    except Exception as error:
-        return {
-            **channel,
-            "status": "OFFLINE",
-            "quality": "UNKNOWN",
-            "error": str(error)
-        }
+                elif height >= 720:
+                    result["quality"] = "HD"
+
+            return result
+
+        if (
+            content_type.startswith("video/")
+            or content_type.startswith("audio/")
+            or "application/octet-stream" in content_type
+            or data[:1] == b"\x47"
+            or b"ftyp" in data[:20]
+        ):
+
+            result["status"] = "ONLINE"
+
+        return result
+
+    except Exception:
+        return result
+
+
+# ==================================
+# SAVE M3U FILE
+# ==================================
+
+def save_m3u(filename, channels):
+
+    with open(filename, "w", encoding="utf-8") as file:
+
+        file.write("#EXTM3U\n")
+
+        for channel in channels:
+
+            name = channel["name"].replace('"', "'")
+            country = channel["country"].replace('"', "'")
+
+            file.write(
+                f'#EXTINF:-1 group-title="{country}",{name}\n'
+            )
+
+            file.write(channel["url"] + "\n")
+
+
+# ==================================
+# MAIN
+# ==================================
 
 def main():
-    print("GLOBAL IPTV MONITOR STARTED")
-    print("Downloading playlist...")
 
-    playlist = fetch(PLAYLIST_URL)
-    channels = parse_playlist(playlist)
+    start = time.time()
+
+    print("Downloading IPTV playlist...")
+
+    content = fetch_playlist()
+
+    channels = parse_playlist(content)
 
     print("Total channels found:", len(channels))
 
+    selected = channels[:MAX_CHECKS]
+
+    print("Starting parallel monitoring...")
+    print("Channels to check:", len(selected))
+    print("Workers:", MAX_WORKERS)
+
     results = []
 
-    for index, channel in enumerate(channels[:MAX_CHECKS], 1):
-        result = check_stream(channel)
-        results.append(result)
+    with ThreadPoolExecutor(
+        max_workers=MAX_WORKERS
+    ) as executor:
 
-        print(
-            f'{index}/{min(len(channels), MAX_CHECKS)} | '
-            f'{result["name"]} | '
-            f'{result["status"]} | '
-            f'{result["quality"]}'
-        )
+        futures = {
+            executor.submit(check_stream, channel): index
+            for index, channel in enumerate(selected)
+        }
 
-    online = [x for x in results if x["status"] == "ONLINE"]
-    offline = [x for x in results if x["status"] == "OFFLINE"]
+        completed = 0
 
-    selected = [
-        x for x in online
-        if x["quality"] in ("HD", "FULL HD")
+        for future in as_completed(futures):
+
+            index = futures[future]
+
+            try:
+                result = future.result()
+
+            except Exception:
+                result = {
+                    "name": selected[index]["name"],
+                    "country": selected[index]["country"],
+                    "url": selected[index]["url"],
+                    "status": "OFFLINE",
+                    "quality": "UNKNOWN"
+                }
+
+            result["index"] = index
+            results.append(result)
+
+            completed += 1
+
+            if completed % 25 == 0 or completed == len(selected):
+                print(
+                    f"Progress: {completed}/{len(selected)}"
+                )
+
+    results.sort(key=lambda item: item["index"])
+
+    online = [
+        item for item in results
+        if item["status"] == "ONLINE"
     ]
 
+    offline = [
+        item for item in results
+        if item["status"] == "OFFLINE"
+    ]
+
+    hd_fhd = [
+        item for item in online
+        if item["quality"] in ("HD", "FULL HD", "4K")
+    ]
+
+    # Remove internal index from report
+    for item in results:
+        item.pop("index", None)
+
+    # Save HD / Full HD / 4K playlist
+    save_m3u(
+        "Global_IPTV_HD_FHD.m3u",
+        hd_fhd
+    )
+
+    # Save all online channels
+    save_m3u(
+        "Global_IPTV_ONLINE.m3u",
+        online
+    )
+
+    # Save JSON report
     report = {
+        "total_channels_found": len(channels),
         "checked": len(results),
         "online": len(online),
         "offline": len(offline),
-        "hd_full_hd": len(selected),
-        "updated": datetime.now(timezone.utc).isoformat(),
-        "results": results
+        "hd_full_hd_4k": len(hd_fhd),
+        "channels": results
     }
 
-    with open("monitor_report.json", "w", encoding="utf-8") as file:
-        json.dump(report, file, indent=2, ensure_ascii=False)
+    with open(
+        "monitor_report.json",
+        "w",
+        encoding="utf-8"
+    ) as file:
 
-    with open("Global_IPTV_HD_FHD.m3u", "w", encoding="utf-8") as file:
-        file.write("#EXTM3U\n")
+        json.dump(
+            report,
+            file,
+            ensure_ascii=False,
+            indent=2
+        )
 
-        for channel in selected:
-            file.write(
-                f'#EXTINF:-1 group-title="{channel["country"]}",'
-                f'{channel["name"]}\n'
-            )
-            file.write(channel["url"] + "\n")
+    elapsed = round(time.time() - start, 2)
 
-    print("\n========== FINAL REPORT ==========")
+    print("\n========== RESULTS ==========")
+    print("Total channels found:", len(channels))
     print("Checked:", len(results))
     print("Online:", len(online))
     print("Offline:", len(offline))
-    print("HD and Full HD:", len(selected))
-    print("Saved: monitor_report.json")
-    print("Saved: Global_IPTV_HD_FHD.m3u")
-    print("IPTV MONITOR FINISHED")
+    print("HD and Full HD:", len(hd_fhd))
+    print("Time:", elapsed, "seconds")
+
+    print("\nFiles created:")
+    print("Global_IPTV_HD_FHD.m3u")
+    print("Global_IPTV_ONLINE.m3u")
+    print("monitor_report.json")
+
+    print("\nIPTV MONITOR FINISHED")
+
 
 if __name__ == "__main__":
     main()
