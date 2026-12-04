@@ -1,9 +1,9 @@
 {
   "checked": 100,
-  "online": 73,
-  "offline": 27,
+  "online": 74,
+  "offline": 26,
   "hd_full_hd": 40,
-  "updated": "2026-12-04T13:27:48.078915+00:00",
+  "updated": "2026-12-04T16:13:40.933182+00:00",
   "results": [
     {
       "name": "00s Replay",
@@ -563,9 +563,8 @@
       "url": "https://617c5175c970b.streamlock.net:4444/tvcinco/live1/playlist.m3u8",
       "country": "",
       "group": "General",
-      "status": "OFFLINE",
-      "quality": "UNKNOWN",
-      "error": "HTTP Error 404: Not Found"
+      "status": "ONLINE",
+      "quality": "UNKNOWN"
     },
     {
       "name": "6PR (1080p)",
