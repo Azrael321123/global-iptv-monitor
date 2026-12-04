@@ -1,0 +1,30 @@
+
+{
+  "sources": [
+    {
+      "name": "IPTV-org Global",
+      "url": "https://iptv-org.github.io/iptv/index.m3u",
+      "enabled": true
+    },
+    {
+      "name": "IPTV-org US",
+      "url": "https://iptv-org.github.io/iptv/countries/us.m3u",
+      "enabled": true
+    },
+    {
+      "name": "IPTV-org UK",
+      "url": "https://iptv-org.github.io/iptv/countries/uk.m3u",
+      "enabled": true
+    },
+    {
+      "name": "IPTV-org Germany",
+      "url": "https://iptv-org.github.io/iptv/countries/de.m3u",
+      "enabled": true
+    },
+    {
+      "name": "IPTV-org France",
+      "url": "https://iptv-org.github.io/iptv/countries/fr.m3u",
+      "enabled": true
+    }
+  ]
+}
