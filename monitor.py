@@ -1,44 +1,66 @@
 
+
 import urllib.request
-import urllib.error
 import re
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-# ==================================
-# IPTV MONITOR SETTINGS
-# ==================================
-
-PLAYLIST_URL = "https://iptv-org.github.io/iptv/index.m3u"
+# =====================================
+# SETTINGS
+# =====================================
 
 MAX_CHECKS = 1000
 MAX_WORKERS = 50
 TIMEOUT = 10
 MAX_BYTES = 256 * 1024
 
-USER_AGENT = "Mozilla/5.0 IPTV-Monitor/2.0"
+SOURCES_FILE = "sources.json"
+USER_AGENT = "Mozilla/5.0 Global-IPTV-Monitor/3.0"
 
-# ==================================
-# DOWNLOAD SOURCE PLAYLIST
-# ==================================
+# =====================================
+# DOWNLOAD SOURCE
+# =====================================
 
-def fetch_playlist():
+def download(url, timeout=30):
 
     request = urllib.request.Request(
-        PLAYLIST_URL,
+        url,
         headers={"User-Agent": USER_AGENT}
     )
 
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return response.read().decode("utf-8", errors="ignore")
+    with urllib.request.urlopen(
+        request, timeout=timeout
+    ) as response:
+
+        return response.read().decode(
+            "utf-8", errors="ignore"
+        )
 
 
-# ==================================
-# PARSE CHANNELS
-# ==================================
+# =====================================
+# LOAD SOURCES
+# =====================================
 
-def parse_playlist(content):
+def load_sources():
+
+    with open(
+        SOURCES_FILE, "r", encoding="utf-8"
+    ) as file:
+
+        config = json.load(file)
+
+    return [
+        source for source in config["sources"]
+        if source.get("enabled", False)
+    ]
+
+
+# =====================================
+# PARSE M3U
+# =====================================
+
+def parse_m3u(content, source_name):
 
     channels = []
     pending = None
@@ -68,16 +90,20 @@ def parse_playlist(content):
 
             pending = {
                 "name": name or "Unknown channel",
-                "country": country
+                "country": country,
+                "source": source_name
             }
 
-        elif line and not line.startswith("#") and pending:
+        elif (
+            line
+            and not line.startswith("#")
+            and pending
+        ):
 
             if line.startswith(("http://", "https://")):
 
                 channels.append({
-                    "name": pending["name"],
-                    "country": pending["country"],
+                    **pending,
                     "url": line
                 })
 
@@ -86,18 +112,66 @@ def parse_playlist(content):
     return channels
 
 
-# ==================================
+# =====================================
+# COLLECT ALL SOURCES
+# =====================================
+
+def collect_channels():
+
+    sources = load_sources()
+    all_channels = []
+
+    print("Sources enabled:", len(sources))
+
+    for source in sources:
+
+        name = source["name"]
+        url = source["url"]
+
+        print("Downloading:", name)
+
+        try:
+
+            content = download(url)
+
+            found = parse_m3u(content, name)
+
+            all_channels.extend(found)
+
+            print(
+                name, "- channels found:", len(found)
+            )
+
+        except Exception as error:
+
+            print(
+                "Source failed:", name, str(error)
+            )
+
+    # Remove duplicate stream URLs
+    unique = {}
+    for channel in all_channels:
+
+        key = channel["url"].strip().rstrip("/")
+
+        if key not in unique:
+            unique[key] = channel
+
+    channels = list(unique.values())
+
+    print("Unique channels:", len(channels))
+
+    return channels
+
+
+# =====================================
 # CHECK STREAM
-# ==================================
+# =====================================
 
 def check_stream(channel):
 
-    url = channel["url"]
-
     result = {
-        "name": channel["name"],
-        "country": channel["country"],
-        "url": url,
+        **channel,
         "status": "OFFLINE",
         "quality": "UNKNOWN"
     }
@@ -105,7 +179,7 @@ def check_stream(channel):
     try:
 
         request = urllib.request.Request(
-            url,
+            channel["url"],
             headers={
                 "User-Agent": USER_AGENT,
                 "Range": "bytes=0-262143"
@@ -113,8 +187,7 @@ def check_stream(channel):
         )
 
         with urllib.request.urlopen(
-            request,
-            timeout=TIMEOUT
+            request, timeout=TIMEOUT
         ) as response:
 
             status = response.status
@@ -124,20 +197,15 @@ def check_stream(channel):
 
             data = response.read(MAX_BYTES)
 
-        if status not in (200, 206):
+        if status not in (200, 206) or not data:
             return result
 
-        if not data:
-            return result
-
-        lower_data = data[:1000].lower()
-
-        if "text/html" in content_type:
-            return result
+        lower = data[:1000].lower()
 
         if (
-            b"<html" in lower_data
-            or b"<!doctype html" in lower_data
+            "text/html" in content_type
+            or b"<html" in lower
+            or b"<!doctype html" in lower
         ):
             return result
 
@@ -184,16 +252,19 @@ def check_stream(channel):
         return result
 
     except Exception:
+
         return result
 
 
-# ==================================
-# SAVE M3U FILE
-# ==================================
+# =====================================
+# SAVE M3U
+# =====================================
 
 def save_m3u(filename, channels):
 
-    with open(filename, "w", encoding="utf-8") as file:
+    with open(
+        filename, "w", encoding="utf-8"
+    ) as file:
 
         file.write("#EXTM3U\n")
 
@@ -209,27 +280,22 @@ def save_m3u(filename, channels):
             file.write(channel["url"] + "\n")
 
 
-# ==================================
+# =====================================
 # MAIN
-# ==================================
+# =====================================
 
 def main():
 
     start = time.time()
 
-    print("Downloading IPTV playlist...")
+    print("GLOBAL IPTV MONITOR STARTED")
 
-    content = fetch_playlist()
-
-    channels = parse_playlist(content)
-
-    print("Total channels found:", len(channels))
+    channels = collect_channels()
 
     selected = channels[:MAX_CHECKS]
 
-    print("Starting parallel monitoring...")
     print("Channels to check:", len(selected))
-    print("Workers:", MAX_WORKERS)
+    print("Parallel workers:", MAX_WORKERS)
 
     results = []
 
@@ -237,40 +303,28 @@ def main():
         max_workers=MAX_WORKERS
     ) as executor:
 
-        futures = {
-            executor.submit(check_stream, channel): index
-            for index, channel in enumerate(selected)
-        }
+        futures = [
+            executor.submit(check_stream, channel)
+            for channel in selected
+        ]
 
         completed = 0
 
         for future in as_completed(futures):
 
-            index = futures[future]
-
             try:
-                result = future.result()
+                results.append(future.result())
 
             except Exception:
-                result = {
-                    "name": selected[index]["name"],
-                    "country": selected[index]["country"],
-                    "url": selected[index]["url"],
-                    "status": "OFFLINE",
-                    "quality": "UNKNOWN"
-                }
-
-            result["index"] = index
-            results.append(result)
+                pass
 
             completed += 1
 
-            if completed % 25 == 0 or completed == len(selected):
-                print(
-                    f"Progress: {completed}/{len(selected)}"
-                )
+            if completed % 25 == 0 or completed == len(futures):
 
-    results.sort(key=lambda item: item["index"])
+                print(
+                    f"Progress: {completed}/{len(futures)}"
+                )
 
     online = [
         item for item in results
@@ -282,41 +336,36 @@ def main():
         if item["status"] == "OFFLINE"
     ]
 
-    hd_fhd = [
+    hd_channels = [
         item for item in online
-        if item["quality"] in ("HD", "FULL HD", "4K")
+        if item["quality"] in (
+            "HD", "FULL HD", "4K"
+        )
     ]
 
-    # Remove internal index from report
-    for item in results:
-        item.pop("index", None)
-
-    # Save HD / Full HD / 4K playlist
     save_m3u(
         "Global_IPTV_HD_FHD.m3u",
-        hd_fhd
+        hd_channels
     )
 
-    # Save all online channels
     save_m3u(
         "Global_IPTV_ONLINE.m3u",
         online
     )
 
-    # Save JSON report
     report = {
-        "total_channels_found": len(channels),
+        "sources": len(load_sources()),
+        "total_unique_channels": len(channels),
         "checked": len(results),
         "online": len(online),
         "offline": len(offline),
-        "hd_full_hd_4k": len(hd_fhd),
+        "hd_full_hd_4k": len(hd_channels),
         "channels": results
     }
 
     with open(
         "monitor_report.json",
-        "w",
-        encoding="utf-8"
+        "w", encoding="utf-8"
     ) as file:
 
         json.dump(
@@ -329,21 +378,16 @@ def main():
     elapsed = round(time.time() - start, 2)
 
     print("\n========== RESULTS ==========")
-    print("Total channels found:", len(channels))
+    print("Sources:", len(load_sources()))
+    print("Unique channels:", len(channels))
     print("Checked:", len(results))
     print("Online:", len(online))
     print("Offline:", len(offline))
-    print("HD and Full HD:", len(hd_fhd))
+    print("HD and Full HD:", len(hd_channels))
     print("Time:", elapsed, "seconds")
-
-    print("\nFiles created:")
-    print("Global_IPTV_HD_FHD.m3u")
-    print("Global_IPTV_ONLINE.m3u")
-    print("monitor_report.json")
 
     print("\nIPTV MONITOR FINISHED")
 
 
 if __name__ == "__main__":
     main()
-
