@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 # SETTINGS
 PLAYLIST_URL = "https://iptv-org.github.io/iptv/index.m3u"
-MAX_CHECKS = 100
+MAX_CHECKS = 1000
 TIMEOUT = 15
 
 def fetch(url):
