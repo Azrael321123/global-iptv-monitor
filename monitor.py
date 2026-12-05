@@ -61,56 +61,48 @@ def load_sources():
 # =====================================
 
 def parse_m3u(content, source_name):
-
     channels = []
     pending = None
 
     for line in content.splitlines():
-
         line = line.strip()
 
         if line.startswith("#EXTINF:"):
-
             name = line.split(",", 1)[-1].strip()
 
             country_match = re.search(
                 r'tvg-country="([^"]*)"', line
             )
-
             group_match = re.search(
                 r'group-title="([^"]*)"', line
             )
 
             country = (
                 country_match.group(1)
-                if country_match else
+                if country_match else "Unknown"
+            )
+
+            category = (
                 group_match.group(1)
-                if group_match else "Unknown"
+                if group_match else "Uncategorized"
             )
 
             pending = {
                 "name": name or "Unknown channel",
                 "country": country,
+                "category": category,
                 "source": source_name
             }
 
-        elif (
-            line
-            and not line.startswith("#")
-            and pending
-        ):
-
+        elif line and not line.startswith("#") and pending:
             if line.startswith(("http://", "https://")):
-
                 channels.append({
                     **pending,
                     "url": line
                 })
-
             pending = None
 
     return channels
-
 
 # =====================================
 # COLLECT ALL SOURCES
