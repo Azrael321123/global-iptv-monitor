@@ -81,12 +81,32 @@ document.getElementById("stats").textContent=
 }
 }
 
+const categoryWords = {
+Sports: ["sport","sports","football","soccer","basketball","tennis","სპორტ","ფეხბურთი"],
+Movies: ["movie","movies","film","cinema","action","drama","ფილმ","კინო"],
+Music: ["music","musical","concert","მუსიკ"],
+News: ["news","breaking","information","სიახლ"],
+Documentary: ["documentary","documentaries","history","science","დოკუმენტ","ისტორია"]
+};
+
 function matchesCategory(channel){
-if(category==="all") return true;
-const words=categoryWords[category]||[];
-const text=(channel.name+" "+channel.country+" "+channel.source).toLowerCase();
-return words.some(word=>text.includes(word.toLowerCase()));
+    if(category === "all") return true;
+
+    const words = categoryWords[category] || [];
+
+    const text = [
+        channel.name,
+        channel.category,
+        channel.country,
+        channel.source
+    ].join(" ").toLowerCase();
+
+    return words.some(word => text.includes(word.toLowerCase()));
 }
+Sent
+Compose
+Write a message
+
 
 function render(){
 const query=document.getElementById("search").value.toLowerCase().trim();
