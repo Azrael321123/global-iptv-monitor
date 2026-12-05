@@ -1,0 +1,162 @@
+
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Global IPTV Search</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101522;color:#fff;font-family:Arial,sans-serif;padding:20px}
+.container{max-width:850px;margin:auto}
+h1{color:#55c8ff;text-align:center}
+.subtitle{text-align:center;color:#aab5c8}
+.search{width:100%;padding:16px;border-radius:10px;border:1px solid #34435d;background:#1b2638;color:white;font-size:17px;margin:20px 0}
+button,select{padding:12px;border:0;border-radius:8px;background:#263750;color:white;margin:4px;cursor:pointer}
+button.active{background:#087fc0}
+.filters{display:flex;flex-wrap:wrap;justify-content:center}
+.stats{background:#1b2638;padding:15px;border-radius:10px;margin:20px 0;text-align:center}
+.channel{background:#1b2638;padding:14px;margin:9px 0;border-radius:9px;display:flex;justify-content:space-between;gap:10px}
+.channel small{color:#9eabc0}
+a{color:#55c8ff;text-decoration:none}
+#results{margin-top:20px}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>🌍 GLOBAL IPTV</h1>
+<p class="subtitle">მსოფლიო სატელევიზიო არხების საძიებო სისტემა</p>
+
+<input id="search" class="search" placeholder="ჩაწერე არხი ან კატეგორია...">
+
+<div class="filters">
+<button class="active" data-category="all">ყველა</button>
+<button data-category="Sports">სპორტი</button>
+<button data-category="Movies">ფილმები</button>
+<button data-category="Music">მუსიკა</button>
+<button data-category="News">სიახლეები</button>
+<button data-category="Documentary">დოკუმენტური</button>
+</div>
+
+<div class="filters">
+<select id="quality">
+<option value="all">ყველა ხარისხი</option>
+<option value="HD">HD</option>
+<option value="FULL HD">Full HD</option>
+<option value="4K">4K</option>
+</select>
+<button id="onlineOnly">მხოლოდ ონლაინ</button>
+</div>
+
+<div class="stats" id="stats">იტვირთება არხები...</div>
+<div id="results"></div>
+</div>
+
+<script>
+const DATA_URL =
+"https://raw.githubusercontent.com/Azrael321123/global-iptv-monitor/main/monitor_report.json";
+
+let channels = [];
+let category = "all";
+let onlineOnly = false;
+
+const categoryWords = {
+Sports:["sport","sports","football","soccer","basketball","tennis","სპორტ"],
+Movies:["movie","movies","film","cinema","action","drama","ფილმ","კინო"],
+Music:["music","musical","concert","მუსიკ"],
+News:["news","breaking","information","სიახლ"],
+Documentary:["documentary","documentaries","history","science","დოკუმენტ"]
+};
+
+async function loadChannels(){
+try{
+const response=await fetch(DATA_URL+"?t="+Date.now());
+if(!response.ok) throw new Error("ვერ ჩაიტვირთა");
+const data=await response.json();
+channels=data.channels||[];
+render();
+}catch(error){
+document.getElementById("stats").textContent=
+"მონაცემების ჩატვირთვა ვერ მოხერხდა. სცადე მოგვიანებით.";
+}
+}
+
+function matchesCategory(channel){
+if(category==="all") return true;
+const words=categoryWords[category]||[];
+const text=(channel.name+" "+channel.country+" "+channel.source).toLowerCase();
+return words.some(word=>text.includes(word.toLowerCase()));
+}
+
+function render(){
+const query=document.getElementById("search").value.toLowerCase().trim();
+const quality=document.getElementById("quality").value;
+
+const filtered=channels.filter(ch=>{
+const text=(ch.name+" "+ch.country+" "+ch.source).toLowerCase();
+const searchMatch=!query||text.includes(query);
+const categoryMatch=matchesCategory(ch);
+const statusMatch=!onlineOnly||ch.status==="ONLINE";
+const qualityMatch=quality==="all"||
+(ch.quality||"").toUpperCase()===quality;
+return searchMatch&&categoryMatch&&statusMatch&&qualityMatch;
+});
+
+document.getElementById("stats").textContent=
+"ნაპოვნია: "+filtered.length+" | სულ შემოწმებული: "+channels.length;
+
+const results=document.getElementById("results");
+results.innerHTML="";
+
+if(!filtered.length){
+results.textContent="შესაბამისი არხები ვერ მოიძებნა.";
+return;
+}
+
+filtered.slice(0,200).forEach(ch=>{
+const item=document.createElement("div");
+item.className="channel";
+
+const info=document.createElement("div");
+const name=document.createElement("strong");
+name.textContent=ch.name;
+const details=document.createElement("br");
+const small=document.createElement("small");
+small.textContent=(ch.country||"")+
+" • "+(ch.quality||"უცნობი ხარისხი")+
+" • "+(ch.status||"უცნობი სტატუსი");
+info.append(name,details,small);
+
+const link=document.createElement("a");
+link.href=ch.url;
+link.target="_blank";
+link.rel="noopener";
+link.textContent="▶ გახსნა";
+
+item.append(info,link);
+results.append(item);
+});
+}
+
+document.getElementById("search").addEventListener("input",render);
+document.getElementById("quality").addEventListener("change",render);
+
+document.querySelectorAll("[data-category]").forEach(button=>{
+button.addEventListener("click",()=>{
+category=button.dataset.category;
+document.querySelectorAll("[data-category]").forEach(b=>b.classList.remove("active"));
+button.classList.add("active");
+render();
+});
+});
+
+document.getElementById("onlineOnly").addEventListener("click",event=>{
+onlineOnly=!onlineOnly;
+event.target.classList.toggle("active",onlineOnly);
+render();
+});
+
+loadChannels();
+</script>
+</body>
+</html>
