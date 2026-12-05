@@ -93,8 +93,12 @@ function matchesCategory(channel){
 
     const words = aliases[category] || [];
 
-    const categoryText = (channel.category || "").toLowerCase();
-    const nameText = (channel.name || "").toLowerCase();
+    const categoryText = (
+    (channel.category || "") + " " +
+    (channel.country || "")
+).toLowerCase();
+
+const nameText = (channel.name || "").toLowerCase();
 
     return words.some(word =>
         categoryText.includes(word.toLowerCase()) ||
