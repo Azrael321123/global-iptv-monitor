@@ -80,26 +80,29 @@ document.getElementById("stats").textContent=
 "მონაცემების ჩატვირთვა ვერ მოხერხდა. სცადე მოგვიანებით.";
 }
 }
-
-
-
 function matchesCategory(channel){
     if(category === "all") return true;
 
-    const words = categoryWords[category] || [];
+    const aliases = {
+        Sports: ["sports", "sport", "football", "soccer", "basketball", "tennis", "სპორტი", "ფეხბურთი"],
+        Movies: ["movies", "movie", "films", "film", "cinema", "action", "drama", "ფილმები", "კინო"],
+        Music: ["music", "musical", "concert", "მუსიკა"],
+        News: ["news", "breaking", "information", "სიახლეები"],
+        Documentary: ["documentary", "documentaries", "history", "science", "დოკუმენტური", "ისტორია"]
+    };
 
-    const text = [
-        channel.name,
-        channel.category,
-        channel.country,
-        channel.source
-    ].join(" ").toLowerCase();
+    const words = aliases[category] || [];
 
-    return words.some(word => text.includes(word.toLowerCase()));
+    const categoryText = (channel.category || "").toLowerCase();
+    const nameText = (channel.name || "").toLowerCase();
+
+    return words.some(word =>
+        categoryText.includes(word.toLowerCase()) ||
+        nameText.includes(word.toLowerCase())
+    );
 }
-Sent
-Compose
-Write a message
+
+
 
 
 function render(){
