@@ -110,7 +110,12 @@ const query=document.getElementById("search").value.toLowerCase().trim();
 const quality=document.getElementById("quality").value;
 
 const filtered=channels.filter(ch=>{
-const text=(ch.name+" "+ch.country+" "+ch.source).toLowerCase();
+const text = [
+    ch.name,
+    ch.category,
+    ch.country,
+    ch.source
+].join(" ").toLowerCase();
 const searchMatch=!query||text.includes(query);
 const categoryMatch=matchesCategory(ch);
 const statusMatch=!onlineOnly||ch.status==="ONLINE";
